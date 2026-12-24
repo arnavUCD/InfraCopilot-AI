@@ -1,64 +1,191 @@
-"""Generate synthetic EV charger fleet data for training and inference."""
+"""
+InfraCopilot AI — Data Generator v5
+=====================================
+Synthetic EV charger data. No real chargers or telemetry are involved.
 
+The failure label is a weighted sum of the four sensors plus a little noise,
+cut at the top 3%. A model trained on it is recovering a rule we wrote, so its
+scores show that the pipeline works, not how it would do on a real fleet.
+"""
+
+import argparse
+import os
+import time
 import numpy as np
 import pandas as pd
-from typing import Tuple
+
+# ── Shared column names ───────────────────────────────────────────────────────
+BASE_FEATURE_COLS = ["temperature", "voltage", "usage_hours", "error_count"]
+ENGINEERED_COLS   = ["thermal_stress", "voltage_deviation", "error_density", "risk_pressure"]
+ALL_FEATURE_COLS  = BASE_FEATURE_COLS + ENGINEERED_COLS
+LABEL_COL         = "failure"
+FLEET_SEED        = 2026   # demo fleet; different from the training seed (42)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+DEFAULT_N         = int(os.environ.get("INFRACOPILOT_N", 50_000))
+DEFAULT_DATA_PATH = os.environ.get("INFRACOPILOT_DATA", os.path.join(HERE, "data", "charger_data.csv"))
 
 
-def generate_charger_fleet(n_chargers: int = 50000, random_state: int = 42) -> pd.DataFrame:
+def generate_dataset(
+    n_samples: int = DEFAULT_N,
+    failure_rate_target: float = 0.03,
+    random_state: int = 42,
+    save_path: str = None,
+    verbose: bool = True,
+) -> pd.DataFrame:
     """
-    Generate synthetic charger fleet data.
-    
-    Args:
-        n_chargers: Number of chargers to generate
-        random_state: Random seed for reproducibility
-    
-    Returns:
-        DataFrame with charger features and failure labels
+    Generate a clean EV charger sensor dataset with stable failure patterns.
+
+    Sensor distributions (realistic Level-2 / DCFC charger specs):
+      temperature  : normal(55, 18) clipped [20, 100] °C
+      voltage      : normal(230, 12) clipped [195, 265] V  (nominal 230V ±15%)
+      usage_hours  : exponential(300) clipped [0, 800]  hrs
+      error_count  : exponential(3)   clipped [0, 30]   faults logged
+
+    Failure score is a weighted linear combination of the sensors plus Gaussian
+    noise (sd 0.04), which keeps the classes from being perfectly separable.
     """
-    np.random.seed(random_state)
-    
-    # Generate features
-    age_months = np.random.randint(6, 121, n_chargers)
-    utilization_cycles = np.random.randint(100, 5001, n_chargers)
-    temp_variance = np.abs(np.random.normal(5, 2, n_chargers))
-    voltage_stability = np.random.uniform(0.90, 1.0, n_chargers)
-    region_code = np.random.choice(['CA', 'TX', 'NY', 'FL', 'IL'], n_chargers)
-    model_year = np.random.randint(2019, 2025, n_chargers)
-    
-    # Generate failure label based on feature interactions
-    # Higher risk with: high age, high utilization, high temp variance, low voltage stability
+    t0  = time.perf_counter()
+    rng = np.random.default_rng(random_state)
+
+    # ── Base sensor readings ──────────────────────────────────────────────────
+    temperature = rng.normal(55, 18, n_samples).clip(20, 100)
+    voltage     = rng.normal(230, 12, n_samples).clip(195, 265)
+    usage_hours = rng.exponential(300, n_samples).clip(0, 800)
+    error_count = rng.exponential(3, n_samples).clip(0, 30).astype(int)
+
+    # ── Small sensor noise (realistic drift, preserves signal) ────────────────
+    temperature += rng.normal(0, 1.2, n_samples)
+    voltage     += rng.normal(0, 0.6, n_samples)
+    temperature  = temperature.clip(20, 100)
+    voltage      = voltage.clip(195, 265)
+
+    # ── Failure scoring ───────────────────────────────────────────────────────
+    # Weights are assumptions, not fitted to field data:
+    #   temperature  35% — thermal stress
+    #   voltage      25% — voltage deviation degrades power electronics
+    #   usage_hours  20% — mechanical wear accumulates with operational hours
+    #   error_count  20% — logged faults
+    temp_norm  = (temperature - 20) / 80.0
+    volt_risk  = np.abs(voltage - 230) / 35.0      # symmetric: over- and under-voltage equally risky
+    usage_norm = usage_hours / 800.0
+    error_norm = error_count / 30.0
+
     failure_score = (
-        (age_months / 120) * 0.35 +
-        (utilization_cycles / 5000) * 0.30 +
-        (temp_variance / 10) * 0.25 +
-        (1 - voltage_stability) * 10 * 0.10
+        0.35 * temp_norm
+        + 0.25 * volt_risk
+        + 0.20 * usage_norm
+        + 0.20 * error_norm
     )
-    
-    # Add some random noise and threshold at ~3% failure rate
-    noise = np.random.normal(0, 0.15, n_chargers)
-    failure_probability = 1 / (1 + np.exp(-(failure_score + noise - 1.2)))
-    failures = (failure_probability > 0.3).astype(int)
-    
-    # Create DataFrame
+
+    # Small score noise (prevents perfectly linear boundary, stays learnable)
+    failure_score += rng.normal(0, 0.04, n_samples)
+    failure_score  = failure_score.clip(0, 1)
+
+    # Binary-search threshold to hit exact target failure rate
+    threshold = _find_threshold(failure_score, failure_rate_target)
+    failure   = (failure_score >= threshold).astype(np.int8)
+
+    actual_rate = failure.mean()
+
+    # ── Assemble DataFrame ────────────────────────────────────────────────────
+    charger_ids = [f"CHG-{i+1:06d}" for i in range(n_samples)]
     df = pd.DataFrame({
-        'charger_id': [f'CHARGER_{i:05d}' for i in range(n_chargers)],
-        'age_months': age_months,
-        'utilization_cycles': utilization_cycles,
-        'temp_variance': temp_variance,
-        'voltage_stability': voltage_stability,
-        'region_code': region_code,
-        'model_year': model_year,
-        'failure_probability': failure_probability,
-        'failure': failures
+        "charger_id":  charger_ids,
+        "temperature": np.round(temperature, 1),
+        "voltage":     np.round(voltage, 1),
+        "usage_hours": np.round(usage_hours, 1),
+        "error_count": error_count,
+        LABEL_COL:     failure,
     })
-    
+
+    elapsed = time.perf_counter() - t0
+
+    if save_path:
+        os.makedirs(os.path.dirname(save_path) if os.path.dirname(save_path) else ".", exist_ok=True)
+        df.to_csv(save_path, index=False)
+
+    if verbose:
+        print(
+            f"[DataGenerator] {n_samples:,} samples | "
+            f"Failure rate: {actual_rate*100:.1f}% ({failure.sum():,} failures) | "
+            f"Generated in {elapsed:.3f}s"
+        )
+        if save_path:
+            print(f"[DataGenerator] Saved → {save_path}")
+
     return df
 
 
-if __name__ == '__main__':
-    # Generate sample fleet
-    fleet = generate_charger_fleet(n_chargers=50000)
-    print(f"Generated fleet of {len(fleet)} chargers")
-    print(f"Failure rate: {fleet['failure'].mean():.2%}")
-    print(f"\nFeature summary:\n{fleet.describe()}")
+def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Derive interaction features from raw sensor readings.
+    Called identically at train time AND inference time.
+
+    thermal_stress    = temperature × load_fraction
+                        Hot charger under heavy load → multiplicative danger
+    voltage_deviation = |voltage − 230V|
+                        Symmetric: 210V and 250V are equally risky
+    error_density     = errors / operational_hours
+                        10 errors in 10hrs ≠ 10 errors in 700hrs
+    risk_pressure     = composite 0-1 index (used as UI "health score")
+    """
+    df = df.copy()
+    df["thermal_stress"]    = df["temperature"] * (df["usage_hours"] / 800.0)
+    df["voltage_deviation"] = (df["voltage"] - 230.0).abs()
+    df["error_density"]     = df["error_count"] / (df["usage_hours"] + 1.0)
+    df["risk_pressure"]     = (
+        (df["temperature"]       / 100.0) +
+        (df["voltage_deviation"] / 35.0)  +
+        (df["error_count"]       / 30.0)
+    ) / 3.0
+    return df
+
+
+def load_dataset(csv_path: str, verbose: bool = True) -> pd.DataFrame:
+    t0 = time.perf_counter()
+    df = pd.read_csv(csv_path)
+    missing = [c for c in BASE_FEATURE_COLS + [LABEL_COL] if c not in df.columns]
+    if missing:
+        raise ValueError(f"CSV missing columns: {missing}")
+    if "charger_id" not in df.columns:
+        df.insert(0, "charger_id", [f"CHG-{i+1:06d}" for i in range(len(df))])
+    if verbose:
+        print(
+            f"[DataLoader] {len(df):,} rows from {csv_path}  ({time.perf_counter()-t0:.2f}s) | "
+            f"Failure rate: {df[LABEL_COL].mean()*100:.1f}%"
+        )
+    return df
+
+
+def load_or_generate(csv_path: str = None, n_samples: int = DEFAULT_N,
+                     failure_rate_target: float = 0.03) -> pd.DataFrame:
+    if csv_path and os.path.exists(csv_path):
+        return load_dataset(csv_path)
+    return generate_dataset(n_samples=n_samples, failure_rate_target=failure_rate_target,
+                            save_path=csv_path or DEFAULT_DATA_PATH)
+
+
+def _find_threshold(scores: np.ndarray, target_rate: float) -> float:
+    lo, hi = 0.0, 1.0
+    for _ in range(60):
+        mid = (lo + hi) / 2.0
+        if (scores >= mid).mean() > target_rate:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2.0
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--n-samples",    type=int,   default=DEFAULT_N)
+    parser.add_argument("--failure-rate", type=float, default=0.03)
+    parser.add_argument("--out",          type=str,   default=DEFAULT_DATA_PATH)
+    parser.add_argument("--seed",         type=int,   default=42)
+    args = parser.parse_args()
+
+    df = generate_dataset(n_samples=args.n_samples, failure_rate_target=args.failure_rate,
+                          random_state=args.seed, save_path=args.out)
+    print(df[BASE_FEATURE_COLS + [LABEL_COL]].describe().round(2).to_string())
