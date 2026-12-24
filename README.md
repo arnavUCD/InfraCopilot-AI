@@ -10,7 +10,7 @@ InfraCopilot scores a fleet of 50,000 simulated EV chargers for failure risk, sh
 
 ## Results
 
-Scored on 10,000 test chargers that played no part in training, threshold tuning or model choice:
+Scored on 10,000 held-out test chargers. They were not used for training or threshold tuning:
 
 | | Logistic regression (used) | Random forest |
 |---|---|---|
@@ -20,7 +20,7 @@ Scored on 10,000 test chargers that played no part in training, threshold tuning
 | Precision at chosen threshold | 46.1% | 34.1% |
 | Modeled cost avoided | $319,650 of $360,000 | $322,200 of $360,000 |
 
-On validation the two models cost almost the same ($26,550 for logistic regression, $26,350 for the forest). Logistic regression was chosen for its better PR-AUC there (0.859 against 0.817). It also lets the app explain a score exactly, because each feature's contribution is just its coefficient times its scaled value.
+On validation the two models cost almost the same ($26,550 for logistic regression, $26,350 for the forest). Logistic regression was chosen for its better PR-AUC there (0.859 against 0.817). That rule was settled after both models' test scores had been seen, so treat the choice between them as a judgment call rather than a blind selection. It also lets the app explain a score exactly, because each feature's contribution is just its coefficient times its scaled value.
 
 Every number above is in [`ml/models_v5/metadata.json`](ml/models_v5/metadata.json), which the training script writes. The API reads its threshold and recall from the same file.
 

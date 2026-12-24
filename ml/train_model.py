@@ -5,8 +5,8 @@ Trains two candidates on synthetic charger data and keeps the better ranker.
 
 Key decisions:
   - Validation rows are set aside before resampling and never used for fitting
-  - Threshold (cost sweep) AND model choice (PR-AUC) both come from validation,
-    so the test set influences nothing
+  - Threshold (cost sweep) AND model choice (PR-AUC) both come from validation;
+    the test set is only used for the final report
   - class_weight='balanced' + undersampling + SMOTE for the 3% failure rate
   - No calibration: probabilities rank chargers, they are not true frequencies
 
