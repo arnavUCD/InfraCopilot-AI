@@ -1,0 +1,108 @@
+{
+  "model_version": "v5.1",
+  "model_name": "LogisticRegression",
+  "feature_list": [
+    "temperature",
+    "voltage",
+    "usage_hours",
+    "error_count",
+    "thermal_stress",
+    "voltage_deviation",
+    "error_density",
+    "risk_pressure"
+  ],
+  "cost_opt_threshold": 0.7,
+  "threshold": 0.7,
+  "metrics": {
+    "model": "LogisticRegression",
+    "threshold": 0.7,
+    "roc_auc": 0.9911,
+    "pr_auc": 0.8145,
+    "failure_recall": 0.9333,
+    "failure_precision": 0.4613,
+    "failure_f1": 0.6174,
+    "tp": 280,
+    "fp": 327,
+    "tn": 9373,
+    "fn": 20,
+    "baseline_cost_usd": 360000,
+    "model_cost_usd": 40350,
+    "cost_savings_usd": 319650
+  },
+  "all_results": {
+    "LogisticRegression": {
+      "model": "LogisticRegression",
+      "threshold": 0.7,
+      "roc_auc": 0.9911,
+      "pr_auc": 0.8145,
+      "failure_recall": 0.9333,
+      "failure_precision": 0.4613,
+      "failure_f1": 0.6174,
+      "tp": 280,
+      "fp": 327,
+      "tn": 9373,
+      "fn": 20,
+      "baseline_cost_usd": 360000,
+      "model_cost_usd": 40350,
+      "cost_savings_usd": 319650
+    },
+    "RandomForest": {
+      "model": "RandomForest",
+      "threshold": 0.275,
+      "roc_auc": 0.9883,
+      "pr_auc": 0.7348,
+      "failure_recall": 0.9733,
+      "failure_precision": 0.3411,
+      "failure_f1": 0.5052,
+      "tp": 292,
+      "fp": 564,
+      "tn": 9136,
+      "fn": 8,
+      "baseline_cost_usd": 360000,
+      "model_cost_usd": 37800,
+      "cost_savings_usd": 322200
+    }
+  },
+  "validation": {
+    "LogisticRegression": {
+      "model": "LogisticRegression",
+      "threshold": 0.7,
+      "roc_auc": 0.9932,
+      "pr_auc": 0.8594,
+      "failure_recall": 0.9458,
+      "failure_precision": 0.509,
+      "failure_f1": 0.6618,
+      "tp": 227,
+      "fp": 219,
+      "tn": 7541,
+      "fn": 13,
+      "baseline_cost_usd": 288000,
+      "model_cost_usd": 26550,
+      "cost_savings_usd": 261450
+    },
+    "RandomForest": {
+      "model": "RandomForest",
+      "threshold": 0.275,
+      "roc_auc": 0.9918,
+      "pr_auc": 0.8172,
+      "failure_recall": 0.9792,
+      "failure_precision": 0.366,
+      "failure_f1": 0.5329,
+      "tp": 235,
+      "fp": 407,
+      "tn": 7353,
+      "fn": 5,
+      "baseline_cost_usd": 288000,
+      "model_cost_usd": 26350,
+      "cost_savings_usd": 261650
+    }
+  },
+  "split": {
+    "train": 32000,
+    "validation": 8000,
+    "test": 10000
+  },
+  "cost_fn": 1200,
+  "cost_fp": 50,
+  "imblearn_used": true
+}
